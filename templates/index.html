@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05060f">
+<title>Study Assistant</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Orbitron:wght@600;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/4.3.0/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
+<style>
+  :root {
+    --bg: #05060f; --cyan: #22e4ff; --violet: #9b6bff; --pink: #ff4fd8;
+    --line: rgba(120, 200, 255, .2); --text: #e6ecff; --dim: #8e98b8;
+    --good: #3dffa8; --bad: #ff6b8b;
+  }
+  * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    min-height: 100vh; min-height: 100dvh; color: var(--text); background: var(--bg);
+    font-family: "Inter", -apple-system, "Segoe UI", system-ui, sans-serif; line-height: 1.5;
+    padding: max(24px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+             max(32px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  }
+  /* animated glow + grid background */
+  body::before, body::after { content: ""; position: fixed; inset: 0; pointer-events: none; }
+  body::before { z-index: -2;
+    background: radial-gradient(620px 420px at 12% 8%, rgba(155,107,255,.30), transparent 60%),
+                radial-gradient(560px 420px at 88% 92%, rgba(34,228,255,.24), transparent 60%),
+                radial-gradient(400px 300px at 80% 10%, rgba(255,79,216,.12), transparent 60%), var(--bg); }
+  body::after { z-index: -1; background-size: 44px 44px; animation: grid 22s linear infinite;
+    background-image: linear-gradient(rgba(120,200,255,.07) 1px, transparent 1px),
+                      linear-gradient(90deg, rgba(120,200,255,.07) 1px, transparent 1px);
+    -webkit-mask-image: radial-gradient(ellipse at center, #000 25%, transparent 75%);
+            mask-image: radial-gradient(ellipse at center, #000 25%, transparent 75%); }
+  @keyframes grid { to { background-position: 44px 44px; } }
+
+  .shell { width: min(880px, 100%); margin: 0 auto; }
+  header { text-align: center; margin-bottom: 26px; }
+  .eyebrow { font: 600 .72rem "Orbitron", sans-serif; letter-spacing: .35em; color: var(--cyan); opacity: .85; }
+  h1 { margin: 8px 0; font: 800 clamp(1.9rem, 7vw, 3rem) "Orbitron", sans-serif; letter-spacing: .04em;
+    background: linear-gradient(90deg, var(--cyan), var(--violet) 55%, var(--pink));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 0 18px rgba(34,228,255,.35)); }
+  .sub { color: var(--dim); font-size: .98rem; }
+
+  .card { position: relative; margin-bottom: 20px; padding: clamp(16px, 4vw, 30px); border-radius: 22px;
+    background: rgba(255,255,255,.045); border: 1px solid var(--line);
+    -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
+    box-shadow: 0 20px 60px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.06); }
+  .card::before { content: ""; position: absolute; top: 0; left: 12%; right: 12%; height: 1px;
+    background: linear-gradient(90deg, transparent, var(--cyan), transparent); opacity: .7; }
+
+  /* upload zone */
+  .drop { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 26px 16px;
+    text-align: center; cursor: pointer; border-radius: 18px; border: 1.5px dashed rgba(34,228,255,.45);
+    background: rgba(34,228,255,.04); transition: .25s; }
+  .drop:hover, .drop.over { background: rgba(34,228,255,.1); border-color: var(--cyan);
+    box-shadow: 0 0 30px rgba(34,228,255,.18); }
+  .drop svg { color: var(--cyan); filter: drop-shadow(0 0 8px var(--cyan)); }
+  .drop small { color: var(--dim); font-size: .82rem; max-width: 460px; }
+  .drop input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+  #files { display: grid; gap: 8px; margin-top: 12px; }
+  .chip { display: flex; gap: 12px; align-items: center; padding: 10px 14px; border-radius: 12px; font-size: .9rem;
+    background: rgba(255,255,255,.04); border: 1px solid var(--line); }
+  .chip .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip .st { color: var(--dim); white-space: nowrap; font-size: .82rem; }
+  .chip.ok .st { color: var(--good); } .chip.err .st { color: var(--bad); }
+  .chip.busy .st::before { content: ""; display: inline-block; width: 11px; height: 11px; margin-right: 7px;
+    vertical-align: -1px; border-radius: 50%; border: 2px solid rgba(34,228,255,.3);
+    border-top-color: var(--cyan); animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  textarea { width: 100%; height: 220px; margin-top: 16px; padding: 16px; resize: vertical; border-radius: 16px;
+    background: rgba(0,0,0,.35); border: 1px solid var(--line); color: var(--text);
+    font: inherit; font-size: 16px; outline: none; transition: .25s; }
+  textarea::placeholder { color: #5d6684; }
+  textarea:focus { border-color: var(--cyan); box-shadow: 0 0 0 4px rgba(34,228,255,.15); }
+  .meta { display: flex; justify-content: space-between; margin: 8px 2px 18px; color: var(--dim); font-size: .85rem; }
+  .link { background: none; border: 0; color: var(--dim); cursor: pointer; font: inherit; text-decoration: underline; }
+  .link:hover { color: var(--cyan); }
+
+  /* buttons + controls */
+  .controls { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: center; }
+  button { font: 600 1rem "Inter", sans-serif; color: var(--text); cursor: pointer; touch-action: manipulation; transition: .2s; }
+  .btn { min-height: 48px; padding: 12px 22px; border-radius: 14px; border: 1px solid var(--cyan);
+    background: transparent; color: var(--cyan); letter-spacing: .02em; }
+  .btn.primary { border: 0; color: #04060d; background: linear-gradient(90deg, var(--cyan), var(--violet)); }
+  .btn:hover { transform: translateY(-2px); box-shadow: 0 8px 28px rgba(34,228,255,.35); }
+  .btn:disabled { opacity: .5; cursor: wait; transform: none; box-shadow: none; }
+  .stepper { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 4px 10px;
+    border-radius: 14px; border: 1px solid var(--line); background: rgba(0,0,0,.25); }
+  .stepper button { width: 40px; height: 40px; border-radius: 10px; border: 0; background: rgba(255,255,255,.07); font-size: 1.2rem; }
+  .stepper button:hover { background: rgba(34,228,255,.2); }
+  .stepper input { width: 44px; text-align: center; background: none; border: 0; color: var(--text);
+    font: 600 1.05rem "Orbitron", sans-serif; -moz-appearance: textfield; appearance: textfield; outline: none; }
+  .stepper input::-webkit-outer-spin-button, .stepper input::-webkit-inner-spin-button { -webkit-appearance: none; }
+  .stepper span { color: var(--dim); font-size: .8rem; padding-right: 4px; }
+
+  /* panels */
+  .panel { display: none; }
+  .panel.show { display: block; animation: rise .5s ease; }
+  @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
+  .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;
+    font: 600 .78rem "Orbitron", sans-serif; letter-spacing: .2em; color: var(--cyan); }
+  #copy { padding: 6px 14px; border-radius: 10px; border: 1px solid var(--line); background: none; font-size: .85rem; }
+  #copy:hover { border-color: var(--cyan); color: var(--cyan); }
+  #result { line-height: 1.75; overflow-wrap: anywhere; }
+  #result h1, #result h2, #result h3 { margin: 18px 0 8px; font-size: 1.15rem; color: var(--cyan); -webkit-text-fill-color: var(--cyan); filter: none; letter-spacing: 0; font-family: "Inter", sans-serif; }
+  #result ul, #result ol { padding-left: 22px; margin-bottom: 10px; }
+  #result p { margin-bottom: 10px; }
+  #result strong { color: #fff; }
+  #result code { padding: 2px 6px; border-radius: 6px; background: rgba(255,255,255,.08); }
+  .skel { height: 14px; margin: 12px 0; border-radius: 8px; background-size: 200% 100%; animation: shimmer 1.2s infinite;
+    background-image: linear-gradient(90deg, #ffffff10 25%, #22e4ff30 50%, #ffffff10 75%); }
+  .skel.short { width: 60%; }
+  @keyframes shimmer { to { background-position: -200% 0; } }
+
+  /* quiz */
+  .qhead { display: flex; justify-content: space-between; font: 600 .78rem "Orbitron", sans-serif; letter-spacing: .15em; color: var(--cyan); }
+  .track { height: 5px; margin: 12px 0 20px; border-radius: 9px; background: rgba(255,255,255,.08); overflow: hidden; }
+  #fill { height: 100%; width: 0; border-radius: 9px; transition: width .4s; background: linear-gradient(90deg, var(--cyan), var(--pink)); box-shadow: 0 0 12px var(--cyan); }
+  #q { font-size: clamp(1.05rem, 3.6vw, 1.3rem); font-weight: 600; line-height: 1.45; margin-bottom: 16px; }
+  .opt { display: flex; gap: 14px; align-items: center; width: 100%; margin: 10px 0; padding: 14px 16px; text-align: left;
+    min-height: 54px; border-radius: 14px; font-weight: 400; background: rgba(255,255,255,.05); border: 1px solid var(--line); }
+  .opt .key { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px;
+    font: 600 .8rem "Orbitron", sans-serif; color: var(--cyan); background: rgba(34,228,255,.12); }
+  .opt:hover { border-color: var(--cyan); background: rgba(34,228,255,.09); }
+  .opt.right { border-color: var(--good); background: rgba(61,255,168,.14); box-shadow: 0 0 22px rgba(61,255,168,.2); }
+  .opt.wrong { border-color: var(--bad); background: rgba(255,107,139,.14); }
+  #why { margin: 14px 0; color: var(--dim); }
+  #final { text-align: center; padding: 24px 0 8px; }
+  #final .big { font: 800 clamp(2.6rem, 11vw, 4rem) "Orbitron", sans-serif;
+    background: linear-gradient(90deg, var(--cyan), var(--pink)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  #final .row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 20px; }
+  .hidden { display: none !important; }
+
+  @media (max-width: 640px) {
+    .controls { grid-template-columns: 1fr; }
+    .btn { width: 100%; }
+    textarea { height: 180px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<main class="shell">
+  <header>
+    <p class="eyebrow">NEURAL STUDY ENGINE</p>
+    <h1>Study Assistant</h1>
+    <p class="sub">Drop in notes, slides or photos. Get a summary, then get tested.</p>
+  </header>
+
+  <section class="card">
+    <label class="drop" id="drop" for="file">
+      <input type="file" id="file" multiple
+        accept="image/*,.pdf,.docx,.xlsx,.txt,.md,.csv,.heic,.heif">
+      <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.6"
+           stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0L7 9m5-5 5 5"/>
+        <path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+      <strong>Drop files here or tap to upload</strong>
+      <small>PDF, Word, Excel, images and text. Pictures inside PDFs and Word files are read too.</small>
+    </label>
+    <div id="files"></div>
+
+    <textarea id="notes" placeholder="...or paste your notes here"></textarea>
+    <div class="meta"><span id="count">0 words</span><button id="clear" class="link">Clear all</button></div>
+
+    <div class="controls">
+      <button id="go" class="btn primary">Summarize</button>
+      <div class="stepper">
+        <button id="minus" aria-label="Fewer questions">−</button>
+        <input type="number" id="n" min="1" max="20" value="5" inputmode="numeric" aria-label="Number of questions">
+        <button id="plus" aria-label="More questions">+</button>
+        <span>questions</span>
+      </div>
+      <button id="test" class="btn">Start test</button>
+    </div>
+  </section>
+
+  <section id="panel" class="card panel">
+    <div class="head"><span>SUMMARY</span><button id="copy">Copy</button></div>
+    <div id="result"></div>
+  </section>
+
+  <section id="deck" class="card panel">
+    <div class="qhead"><span id="progress"></span><span id="score"></span></div>
+    <div class="track"><div id="fill"></div></div>
+    <div id="play">
+      <h2 id="q"></h2>
+      <div id="opts"></div>
+      <p id="why"></p>
+      <button id="next" class="btn primary hidden">Next →</button>
+    </div>
+    <div id="final" class="hidden"></div>
+  </section>
+</main>
+
+<script>
+  const $ = id => document.getElementById(id);
+  const notes = $("notes");
+  let cards = [], i = 0, correct = 0, answered = false;
+
+  const words = () => notes.value.trim().split(/\s+/).filter(Boolean).length;
+  const updateCount = () => $("count").textContent = words().toLocaleString() + " words";
+  const setBusy = (btn, busy, label) => { btn.disabled = busy; btn.textContent = label; };
+  const clamp = v => Math.min(20, Math.max(1, parseInt(v) || 5));
+
+  notes.addEventListener("input", updateCount);
+  notes.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") summarize(); });
+  $("go").onclick = summarize;
+  $("test").onclick = startTest;
+  $("minus").onclick = () => $("n").value = clamp($("n").value - 1);
+  $("plus").onclick = () => $("n").value = clamp(+$("n").value + 1);
+  $("n").onchange = () => $("n").value = clamp($("n").value);
+  $("clear").onclick = () => {
+    notes.value = ""; $("files").innerHTML = ""; updateCount();
+    $("panel").classList.remove("show"); $("deck").classList.remove("show");
+  };
+  $("copy").onclick = async () => {
+    try { await navigator.clipboard.writeText($("result").innerText); } catch {}
+    $("copy").textContent = "Copied ✓";
+    setTimeout(() => $("copy").textContent = "Copy", 1500);
+  };
+
+  async function post(url, extra = {}) {
+    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ notes: notes.value, ...extra }) });
+    return res.json();
+  }
+
+  /* ---------- upload (multiple files, one at a time) ---------- */
+  function chip(name) {
+    const el = document.createElement("div");
+    el.className = "chip busy";
+    const n = document.createElement("span"); n.className = "name"; n.textContent = name;
+    const s = document.createElement("span"); s.className = "st"; s.textContent = "reading…";
+    el.append(n, s);
+    $("files").appendChild(el);
+    return (cls, msg) => { el.className = "chip " + cls; s.textContent = msg; };
+  }
+
+  async function handleFiles(list) {
+    const files = [...list];
+    if (!files.length) return;
+    [$("go"), $("test")].forEach(b => b.disabled = true);
+    for (const f of files) {
+      const done = chip(f.name);
+      try {
+        const form = new FormData();
+        form.append("file", f);
+        const res = await fetch("/extract", { method: "POST", body: form });
+        const data = await res.json().catch(() => ({}));
+        if (!data.text) throw new Error(data.error || "Couldn't read this file.");
+        notes.value += (notes.value.trim() ? "\n\n" : "") + `===== ${f.name} =====\n` + data.text;
+        updateCount();
+        done("ok", "✓ " + data.text.trim().split(/\s+/).length.toLocaleString() + " words");
+      } catch (e) { done("err", "✗ " + e.message); }
+    }
+    [$("go"), $("test")].forEach(b => b.disabled = false);
+  }
+
+  $("file").onchange = async e => { await handleFiles(e.target.files); e.target.value = ""; };
+  const drop = $("drop");
+  ["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", e => handleFiles(e.dataTransfer.files));
+
+  /* ---------- summary ---------- */
+  function showSummary(html) { $("panel").classList.add("show"); $("result").innerHTML = html; }
+
+  async function summarize() {
+    if (!notes.value.trim()) return showSummary("<p>Add some notes or upload a file first.</p>");
+    setBusy($("go"), true, "Thinking...");
+    showSummary('<div class="skel"></div><div class="skel"></div><div class="skel short"></div>');
+    $("panel").scrollIntoView({ behavior: "smooth", block: "start" });
+    try {
+      const data = await post("/summarize");
+      showSummary(data.summary ? DOMPurify.sanitize(marked.parse(data.summary)) : `<p></p>`);
+      if (!data.summary) $("result").firstChild.textContent = data.error;
+    } catch { showSummary("<p>Couldn't reach the server.</p>"); }
+    setBusy($("go"), false, "Summarize");
+  }
+
+  /* ---------- multiple-choice test ---------- */
+  async function startTest() {
+    if (!notes.value.trim()) return alert("Add some notes or upload a file first.");
+    setBusy($("test"), true, "Making quiz...");
+    try {
+      const data = await post("/flashcards", { count: clamp($("n").value) });
+      if (!data.cards || !data.cards.length) throw new Error(data.error);
+      cards = data.cards;
+      $("deck").classList.add("show");
+      retry();
+      $("deck").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (e) { alert(e.message || "Couldn't make the quiz. Try again."); }
+    setBusy($("test"), false, "Start test");
+  }
+
+  function retry() {
+    i = 0; correct = 0;
+    $("final").classList.add("hidden");
+    $("play").classList.remove("hidden");
+    showCard();
+  }
+
+  function showCard() {
+    const c = cards[i];
+    answered = false;
+    $("q").textContent = c.question;
+    $("opts").innerHTML = "";
+    c.options.forEach((text, n) => {
+      const b = document.createElement("button");
+      b.className = "opt";
+      const key = document.createElement("span"); key.className = "key"; key.textContent = "ABCD"[n];
+      const label = document.createElement("span"); label.textContent = text;
+      b.append(key, label);
+      b.onclick = () => pick(n);
+      $("opts").appendChild(b);
+    });
+    $("why").textContent = "";
+    $("next").classList.add("hidden");
+    $("progress").textContent = `QUESTION ${i + 1} / ${cards.length}`;
+    $("score").textContent = `SCORE ${correct}`;
+    $("fill").style.width = (i / cards.length * 100) + "%";
+  }
+
+  function pick(n) {
+    if (answered) return;
+    answered = true;
+    const c = cards[i], btns = [...$("opts").children];
+    btns[c.answer].classList.add("right");
+    if (n === c.answer) correct++; else btns[n].classList.add("wrong");
+    $("why").textContent = c.explanation;
+    $("score").textContent = `SCORE ${correct}`;
+    $("fill").style.width = ((i + 1) / cards.length * 100) + "%";
+    $("next").textContent = i === cards.length - 1 ? "See score" : "Next →";
+    $("next").classList.remove("hidden");
+  }
+
+  $("next").onclick = () => {
+    i++;
+    if (i < cards.length) return showCard();
+    const pct = Math.round(correct / cards.length * 100);
+    $("play").classList.add("hidden");
+    $("progress").textContent = "COMPLETE";
+    $("score").textContent = "";
+    $("final").classList.remove("hidden");
+    $("final").innerHTML = `<div class="big">${pct}%</div>
+      <p>${correct} of ${cards.length} correct. ${pct >= 80 ? "Excellent work." : pct >= 50 ? "Good progress, review the misses." : "Keep going, try the summary again."}</p>
+      <div class="row"><button class="btn" onclick="retry()">Retry</button>
+      <button class="btn primary" onclick="startTest()">New quiz</button></div>`;
+  };
+
+  updateCount();
+</script>
+</body>
+</html>

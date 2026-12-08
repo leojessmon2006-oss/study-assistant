@@ -1,0 +1,8 @@
+flask
+python-dotenv
+google-genai
+pypdf
+pillow
+python-docx
+openpyxl
+gunicorn

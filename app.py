@@ -4,6 +4,7 @@ import os
 import random
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from dotenv import load_dotenv
 from flask import Flask, render_template, request, jsonify
@@ -14,7 +15,7 @@ from docx import Document
 from openpyxl import load_workbook
 
 load_dotenv()
-client = genai.Client()  # reads GEMINI_API_KEY from .env
+client = genai.Client()  # reads GEMINI_API_KEY from .env (or Render's environment)
 MODEL = "gemini-3.5-flash-lite"
 MAX_CHARS = 300_000  # most text sent to the AI in one request
 
@@ -31,7 +32,13 @@ READ_PROMPT = ("Transcribe all the text in this material accurately. For every p
 
 def ask(contents, as_json=False):
     config = types.GenerateContentConfig(response_mime_type="application/json") if as_json else None
-    return client.models.generate_content(model=MODEL, contents=contents, config=config).text
+    for attempt in range(3):  # retry briefly if the AI is busy or rate-limited
+        try:
+            return client.models.generate_content(model=MODEL, contents=contents, config=config).text
+        except Exception as e:
+            if attempt == 2 or not any(code in str(e) for code in ("429", "500", "503")):
+                raise
+            time.sleep(3 * (attempt + 1))
 
 
 @app.errorhandler(413)
@@ -97,7 +104,9 @@ def flashcards():
 # ---------- reading files ----------
 
 def read_with_ai(data, mime):
-    """Upload a file to Gemini so it can read text AND describe pictures (also works on scans)."""
+    """Let Gemini read text AND describe pictures (also works on scans)."""
+    if len(data) < 15 * 1024 * 1024:  # small enough to send directly: faster, no upload step
+        return ask([types.Part.from_bytes(data=data, mime_type=mime), READ_PROMPT])
     with tempfile.NamedTemporaryFile(delete=False) as tmp:
         tmp.write(data)
     uploaded = None
@@ -116,28 +125,39 @@ def read_with_ai(data, mime):
                 pass
 
 
-def has_images(pages):
+def has_images(page):
     try:
-        return any(len(p.images) for p in pages)
+        return len(page.images) > 0
     except Exception:
         return True  # if unsure, let the AI look at it
 
 
 def read_pdf(data):
     reader = PdfReader(io.BytesIO(data))
-    n = len(reader.pages)
-    text = "\n".join(p.extract_text() or "" for p in reader.pages).strip()
-    if len(text) > 200 * n and not has_images(reader.pages):
-        return text  # plain text PDF: no AI needed
-    out = []
-    for start in range(0, n, 15):  # 15 pages at a time keeps each AI reply short enough
+    pages = reader.pages
+    texts, need_ai = {}, []
+    for i, page in enumerate(pages):
+        t = (page.extract_text() or "").strip()
+        if len(t) > 200 and not has_images(page):
+            texts[i] = t       # plain text page: read locally, no AI needed
+        else:
+            need_ai.append(i)  # picture, diagram or scan: the AI reads this page
+
+    batches = [need_ai[k:k + 10] for k in range(0, len(need_ai), 10)]
+    payloads = []
+    for batch in batches:
         writer = PdfWriter()
-        for i in range(start, min(start + 15, n)):
-            writer.add_page(reader.pages[i])
+        for i in batch:
+            writer.add_page(pages[i])
         buf = io.BytesIO()
         writer.write(buf)
-        out.append(read_with_ai(buf.getvalue(), "application/pdf"))
-    return "\n\n".join(out)
+        payloads.append(buf.getvalue())
+
+    with ThreadPoolExecutor(3) as pool:  # read several batches at the same time
+        outputs = list(pool.map(lambda d: read_with_ai(d, "application/pdf"), payloads))
+    for batch, out in zip(batches, outputs):
+        texts[batch[0]] = out  # keep the batch's output at its first page's position
+    return "\n\n".join(texts[i] for i in sorted(texts))
 
 
 def read_docx(data):
@@ -197,6 +217,8 @@ def extract():
         return jsonify(error=str(e)), 400
     except Exception as e:
         print("READ ERROR:", repr(e))
+        if "429" in str(e):
+            return jsonify(error="The AI is rate-limited. Wait a minute and try again."), 429
         return jsonify(error="Couldn't read that file. Try again."), 500
     if not text:
         return jsonify(error="No readable content found in that file."), 400
@@ -204,4 +226,4 @@ def extract():
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0")
+    app.run(debug=True)

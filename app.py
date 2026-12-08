@@ -19,7 +19,7 @@ MODEL = "gemini-3.5-flash-lite"
 MAX_CHARS = 300_000  # most text sent to the AI in one request
 
 app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 200 * 1024 * 1024  # 200 MB per upload
+app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024  # 25 MB per upload
 
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                ".webp": "image/webp", ".heic": "image/heic", ".heif": "image/heif"}
@@ -36,7 +36,7 @@ def ask(contents, as_json=False):
 
 @app.errorhandler(413)
 def too_big(e):
-    return jsonify(error="File too large (limit is 200 MB)."), 413
+    return jsonify(error="File too large (limit is 25 MB)."), 413
 
 
 @app.route("/")
